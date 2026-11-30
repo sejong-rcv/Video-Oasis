@@ -6,7 +6,7 @@ from loguru import logger as eval_logger
 ANSWER_LETTERS = tuple("ABCDEFGHIJKLMN")
 ERROR_SENTINEL_RE = re.compile(r"^error::[a-z0-9_]+$", re.IGNORECASE)
 FINAL_ANSWER_RE = re.compile(r"\bfinal\s+answer\s*(?:is\b|[:=])\s*", re.IGNORECASE)
-ANSWER_PREFIX_RE = re.compile(r"^(?:the\s+)?answer\s*(?:is\b|[:=])\s*", re.IGNORECASE)
+ANSWER_PREFIX_RE = re.compile(r"^(?:the\s+)?(?:correct\s+)?answer\s*(?:is\b\s*[:=]?|[:=])\s*", re.IGNORECASE)
 ANSWER_PATTERNS = (
     r"([A-N])\.?",
     r"\(\s*([A-N])\s*\)\.?",
@@ -16,7 +16,7 @@ ANSWER_PATTERNS = (
 
 
 def extract_answer_letter(text, num_options=None):
-    """Accept only a single formatted answer in the final response."""
+    """Extract an explicit, unambiguous choice from the final response."""
     if isinstance(text, dict):
         text = text.get("content", "")
     text = extract_after_think(str(text).strip())
@@ -44,6 +44,21 @@ def extract_answer_letter(text, num_options=None):
         if match:
             letter = match.group(1).upper()
             return letter if letter in allowed else ""
+
+    boxed = re.findall(r"\\?boxed\s*\{\s*([A-N])\s*\}", text, re.IGNORECASE)
+    leading = re.match(r"^([A-N])[.)]\s+\S", text)
+    if boxed:
+        choices = set(letter.upper() for letter in boxed)
+        if leading:
+            choices.add(leading.group(1))
+        if len(choices) == 1:
+            letter = choices.pop()
+            return letter if letter in allowed else ""
+        return ""
+    labelled = re.findall(r"(?<!\w)([A-N])[.)]\s+", text)
+    if leading and len(set(labelled)) == 1:
+        letter = leading.group(1)
+        return letter if letter in allowed else ""
     return ""
 
 

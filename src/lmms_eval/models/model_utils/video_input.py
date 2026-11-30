@@ -52,8 +52,8 @@ def validate_video_bounds(start_time, end_time, total_frames, fps):
     end = duration if end_time is None else end_time
     if not math.isfinite(start) or not math.isfinite(end) or start < 0 or start >= end:
         raise ValueError(f"Invalid video time range: [{start}, {end}], duration={duration:.6f}s")
-    # Allow at most one frame of rounding error at the video end.
-    if start >= duration or end > duration + 1 / fps + 1e-6:
+    # Readers clamp the end; tolerate small annotation/video duration differences.
+    if start >= duration or end > duration + max(2.0, 1 / fps) + 1e-6:
         raise ValueError(f"Video segment [{start}, {end}] exceeds duration={duration:.6f}s")
 
 

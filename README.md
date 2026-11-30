@@ -34,7 +34,7 @@ We corrected missing temporal boundaries in the evaluation annotations and reran
 | Restored with category annotations | +409 |
 | **Updated release** | **11,263** |
 
-Updated evaluation results will be published in this repository.
+Updated evaluation results are available [below](#updated-results).
 
 # 🔥 Getting Started
 
@@ -145,6 +145,24 @@ bash scripts/eval_eagle25_8B.sh
 ```
 
 Adjust the checkpoint path and GPU process count in the script for your environment; results are saved under `src/experiments` by default.
+
+### Updated Results
+
+Accuracy (%) on Total (24,407 questions) and Video-Oasis (11,263 questions). Errors and unparsed answers count as incorrect.
+
+| Model | Max Frames | Max Visual Tokens | Total (%) | Video-Oasis (%) |
+| --- | ---: | ---: | ---: | ---: |
+| LongViLA-R1-7B (Non-Thinking) | 128 | 8,192 | 50.89 | 30.99 |
+| Qwen2.5-VL-7B-Instruct | 128 | 16,384 | 51.48 | 30.80 |
+| Video-R1-7B | 128 | 16,384 | 49.47 | 28.30 |
+| Eagle2.5-8B | 128 | 32,768 | 58.11 | 37.80 |
+| InternVL3-8B | 128 | 32,768 | 53.52 | 34.35 |
+| InternVL3.5-8B | 128 | 32,768 | 54.82 | 36.22 |
+| Qwen3-VL-8B-Instruct | 128 | 49,152 | 57.09 | 35.86 |
+| Qwen3-VL-8B-Thinking | 128 | 49,152 | 56.08 | 36.62 |
+| VideoAuto-R1-Qwen3-VL-8B | 128 | 49,152 | 56.75 | 36.82 |
+
+Input settings refer to the reruns: 1 fps with at most 128 frames. Visual-token counts are theoretical upper bounds, not per-sample measurements, and exclude text and timestamps.
 
 ---
 
