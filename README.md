@@ -148,8 +148,6 @@ Adjust the checkpoint path and GPU process count in the script for your environm
 
 ### Updated Results
 
-Accuracy (%) on Total (24,407 questions) and Video-Oasis (11,263 questions). Errors and unparsed answers count as incorrect.
-
 | Model | Max Frames | Max Visual Tokens | Total (%) | Video-Oasis (%) |
 | --- | ---: | ---: | ---: | ---: |
 | LongViLA-R1-7B (Non-Thinking) | 128 | 8,192 | 50.89 | 30.99 |
@@ -162,7 +160,7 @@ Accuracy (%) on Total (24,407 questions) and Video-Oasis (11,263 questions). Err
 | Qwen3-VL-8B-Thinking | 128 | 49,152 | 56.08 | 36.62 |
 | VideoAuto-R1-Qwen3-VL-8B | 128 | 49,152 | 56.75 | 36.82 |
 
-Input settings refer to the reruns: 1 fps with at most 128 frames. Visual-token counts are theoretical upper bounds, not per-sample measurements, and exclude text and timestamps.
+Input settings refer to the reruns: 1 fps with at most 128 frames. Visual-token counts are upper bounds, not per-sample measurements, and exclude text and timestamps.
 
 ---
 
