@@ -1,4 +1,5 @@
 import base64
+import math
 from io import BytesIO
 from random import sample
 from typing import Optional, Tuple, Union
@@ -8,6 +9,30 @@ import numpy as np
 from av.codec.context import CodecContext
 from decord import VideoReader, cpu
 from PIL import Image
+
+from lmms_eval.models.model_utils.video_input import parse_video_input, validate_video_bounds
+
+
+def load_video_clip(video, max_frames=128, fps=1.0):
+    """Sample a full video or temporal segment at 1 fps, uniformly capped."""
+    if max_frames < 1 or not math.isfinite(fps) or fps <= 0:
+        raise ValueError("max_frames and fps must be positive")
+    spec = parse_video_input(video)
+    if spec is None:
+        raise ValueError(f"Unsupported video input: {video!r}")
+    reader = VideoReader(spec.path, ctx=cpu(0), num_threads=1)
+    original_fps = float(reader.get_avg_fps())
+    validate_video_bounds(spec.start_time, spec.end_time, len(reader), original_fps)
+    start = spec.start_time if spec.has_time_bound else 0.0
+    end = min(spec.end_time, len(reader) / original_fps) if spec.has_time_bound else len(reader) / original_fps
+    first = math.ceil(start * original_fps - 1e-6)
+    last = min(len(reader) - 1, math.ceil(end * original_fps - 1e-6) - 1)
+    if last < first:
+        raise ValueError("The requested interval contains no frame")
+    count = min(max_frames, max(1, int((end - start) * fps)), last - first + 1)
+    indices = np.linspace(first, last, count, dtype=int)
+    frames = [Image.fromarray(reader[int(i)].asnumpy()).convert("RGB") for i in indices]
+    return frames, count / (end - start)
 
 
 def load_video_decord(video_path, max_frames_num):

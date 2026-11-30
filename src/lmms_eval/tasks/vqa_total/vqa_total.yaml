@@ -22,6 +22,13 @@ metric_list:
     aggregation: !function utils.vqa_total_aggregate_results
     higher_is_better: true
 lmms_eval_specific_kwargs:
+  video_r1: &r1_prompt
+    prompt_template: |-
+      You are a helpful video understanding assistant. Select the best answer to the following multiple-choice question based on the video.
+      {question}
+      {options}
+      Respond with only the letter {choices} of the correct option.
+  longvila_r1: *r1_prompt
   default:
     pre_prompt: ""
     post_prompt: "Put your final answer in \\boxed{}."

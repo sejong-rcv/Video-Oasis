@@ -34,6 +34,8 @@ AVAILABLE_SIMPLE_MODELS = {
     "mimo_vl": "MiMo_VL",
     "llava_llada_video": "LlavaLLaDAVideo",
     "gemma4": "Gemma4",
+    "video_r1": "VideoR1",
+    "longvila_r1": "LongVILAR1",
 }
 
 AVAILABLE_CHAT_TEMPLATE_MODELS = {

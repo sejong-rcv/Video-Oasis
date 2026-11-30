@@ -21,6 +21,8 @@ def vqa_total_doc_to_text(doc, lmms_eval_specific_kwargs=None):
     option_prompt = f"Select the best answer to the following multiple-choice question based on the video. Respond with only the letter {cand} of the correct option."
     question = doc["question"]
     option = "\n".join([f"{opt}" for i, opt in enumerate(doc["options"])])
+    if lmms_eval_specific_kwargs and "prompt_template" in lmms_eval_specific_kwargs:
+        return lmms_eval_specific_kwargs["prompt_template"].format(question=question, options=option, choices=cand)
     question = question + "\n" + option
     post_prompt = lmms_eval_specific_kwargs["post_prompt"] if "post_prompt" in lmms_eval_specific_kwargs else "The best answer is:"
     full_prompt = option_prompt + "\n" + question + "\n" + post_prompt
