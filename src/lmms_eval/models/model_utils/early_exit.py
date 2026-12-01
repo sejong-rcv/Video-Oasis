@@ -2,6 +2,30 @@ import re
 import torch
 import torch.nn.functional as F
 
+
+COT_SYSTEM_PROMPT_ANSWER_TWICE = (
+    "You are a helpful assistant.\n"
+    "FIRST: Output your initial answer inside the first \\boxed{...} without any analysis or explanations. "
+    "If you cannot determine the answer without reasoning, output \\boxed{Let's analyze the problem step by step.} instead.\n"
+    "THEN: Think through the reasoning as an internal monologue enclosed within <think>...</think>.\n"
+    "AT LAST: Output the final answer again inside \\boxed{...}. If you believe the previous answer was correct, repeat it; otherwise, correct it.\n"
+    "Output format: \\boxed{...}<think>...</think>\\boxed{...}\n"
+)
+
+
+def select_autothink_answer(ans, b, gen_ids, gen_out, task, tokenizer,
+                           inference_mode="auto", early_exit_thresh=0.98):
+    if inference_mode == "first":
+        return ans.split("<think>")[0]
+    if inference_mode == "second":
+        return ans.split("</think>")[-1]
+
+    confidence = compute_first_boxed_answer_probs(b, gen_ids, gen_out, ans, task, tokenizer)
+    if early_exit_thresh > 0:
+        return ans.split("<think>")[0] if confidence >= early_exit_thresh else ans.split("</think>")[-1]
+    return ans + rf"\n\n\nprobs:{confidence}"
+
+
 def compute_first_boxed_answer_probs(b, gen_ids, gen_out, ans, task, tokenizer):
     # extract logprobs for each step based on the gen_ids
     cur_lp = []
@@ -67,7 +91,7 @@ def compute_first_boxed_answer_probs(b, gen_ids, gen_out, ans, task, tokenizer):
         first_box_probs = first_box_tok_logprobs.mean().exp().item()
 
     return first_box_probs
-              
+
 _PATTERN_BOXED = re.compile(r"\\boxed\{([^{}]*(?:\{(?:[^{}]+|\{[^{}]*\})*\}[^{}]*)*)\}")
 
 

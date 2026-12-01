@@ -1,12 +1,7 @@
-import base64
 import math
-from io import BytesIO
-from random import sample
-from typing import Optional, Tuple, Union
 
 import av
 import numpy as np
-from av.codec.context import CodecContext
 from decord import VideoReader, cpu
 from PIL import Image
 
@@ -65,7 +60,6 @@ def record_video_length_packet(container):
     frames = []
     # https://github.com/PyAV-Org/PyAV/issues/1269
     # https://www.cnblogs.com/beyond-tester/p/17641872.html
-    # context = CodecContext.create("libvpx-vp9", "r")
     for packet in container.demux(video=0):
         for frame in packet.decode():
             frames.append(frame)
@@ -73,7 +67,6 @@ def record_video_length_packet(container):
 
 
 def load_video_stream(container, num_frm: int = 8, fps: float = None, force_include_last_frame=False):
-    # container = av.open(video_path)
     total_frames = container.streams.video[0].frames
     frame_rate = container.streams.video[0].average_rate
     if fps is not None:
@@ -133,44 +126,3 @@ def read_video_pyav(video_path: str, *, num_frm: int = 8, fps: float = None, for
         frames = record_video_length_packet(container)
 
     return np.stack([x.to_ndarray(format=format) for x in frames])
-
-
-def read_video_pyav_pil(video_path: str, *, num_frm: int = 8, fps: float = None, format="rgb24", max_image_size: Optional[Union[Tuple[int, int], int]] = None, resize_strategy: str = "resize", force_include_last_frame=False):
-    frames = read_video_pyav(video_path, num_frm=num_frm, fps=fps, format=format, force_include_last_frame=force_include_last_frame)
-    pil_frames = []
-    for frame in frames:
-        img = Image.fromarray(frame)
-        if max_image_size:
-            if resize_strategy == "resize":
-                if isinstance(max_image_size, int):
-                    max_image_size = (max_image_size, max_image_size)
-                img = img.resize(max_image_size)
-            elif resize_strategy == "thumbnail":
-                img.thumbnail(max_image_size)
-            else:
-                raise ValueError(f"Unknown resize strategy: {resize_strategy}")
-        pil_frames.append(img)
-    return pil_frames
-    # return [Image.fromarray(frame) for frame in frames]
-
-
-def read_video_pyav_base64(video_path: str, *, num_frm: int = 8, fps: Optional[float] = None, format="rgb24", img_format="PNG", max_image_size: Optional[Union[Tuple[int, int], int]] = None, resize_strategy: str = "resize"):
-    frames = read_video_pyav(video_path, num_frm=num_frm, fps=fps, format=format)
-    base64_frames = []
-    for frame in frames:
-        img = Image.fromarray(frame)
-        if max_image_size:
-            if resize_strategy == "resize":
-                if isinstance(max_image_size, int):
-                    max_image_size = (max_image_size, max_image_size)
-                img = img.resize(max_image_size)
-            elif resize_strategy == "thumbnail":
-                img.thumbnail(max_image_size)
-            else:
-                raise ValueError(f"Unknown resize strategy: {resize_strategy}")
-        output_buffer = BytesIO()
-        img.save(output_buffer, format=img_format)
-        byte_data = output_buffer.getvalue()
-        base64_str = base64.b64encode(byte_data).decode("utf-8")
-        base64_frames.append(base64_str)
-    return base64_frames

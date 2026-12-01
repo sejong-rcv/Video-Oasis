@@ -39,15 +39,6 @@ class VisualTextConfig:
             raise ValueError("max_new_tokens must be at least 1")
 
 
-@dataclass(frozen=True)
-class VisualRunSummary:
-    total: int
-    completed: int
-    skipped: int
-    missing_context: int
-    failed: int
-
-
 def parse_audio_response(response: str, num_options: int) -> tuple[str, str, str]:
     text = re.split(r"</think>", response, flags=re.IGNORECASE)[-1]
     if re.search(r"<think>", text, flags=re.IGNORECASE):
@@ -64,7 +55,7 @@ def parse_audio_response(response: str, num_options: int) -> tuple[str, str, str
     return prediction or "Unknown", fields.get("evidence", ""), fields.get("reasoning", "")
 
 
-def run_visual_test(config: VisualTextConfig) -> VisualRunSummary:
+def run_visual_test(config: VisualTextConfig) -> dict[str, int]:
     annotations = load_annotations(config.anno_path)
     contexts = ContextStore(
         test=config.test,
@@ -126,19 +117,18 @@ def run_visual_test(config: VisualTextConfig) -> VisualRunSummary:
             failed += 1
             tqdm.write(f"{output_path}: {exc}")
 
-    summary = VisualRunSummary(
-        total=len(annotations),
-        completed=completed,
-        skipped=skipped,
-        missing_context=missing_context,
-        failed=failed,
-    )
     print(
-        f"total={summary.total} completed={summary.completed} "
-        f"skipped={summary.skipped} missing_context={summary.missing_context} "
-        f"failed={summary.failed}"
+        f"total={len(annotations)} completed={completed} "
+        f"skipped={skipped} missing_context={missing_context} "
+        f"failed={failed}"
     )
-    return summary
+    return {
+        "total": len(annotations),
+        "completed": completed,
+        "skipped": skipped,
+        "missing_context": missing_context,
+        "failed": failed,
+    }
 
 
 def add_common_arguments(parser: argparse.ArgumentParser) -> None:

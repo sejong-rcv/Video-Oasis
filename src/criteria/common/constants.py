@@ -10,6 +10,4 @@ DEFAULT_FEATURE_DIR = DATA_ROOT / "features"
 
 ANSWER_LETTERS = tuple("ABCDEFGHIJKLMN")
 
-VISUAL_TESTS = ("blind", "audio", "summary")
 TEMPORAL_TESTS = ("center_frame", "frame_shuffle", "bag_of_frames")
-AMBIGUITY_TESTS = ("consistency", "redundancy", "sensitivity")

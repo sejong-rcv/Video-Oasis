@@ -5,7 +5,6 @@ from typing import List, Optional, Tuple, Union
 import torch
 from accelerate import Accelerator, DistributedType
 from loguru import logger as eval_logger
-from PIL import Image
 from tqdm import tqdm
 from transformers import AutoConfig, AutoProcessor, AutoTokenizer
 
@@ -187,16 +186,9 @@ class Qwen3_5(lmms):
     def loglikelihood(self, requests: List[Instance]) -> List[Tuple[float, bool]]:
         raise NotImplementedError("Loglikelihood is not implemented for Qwen3 VL models")
 
-    def flatten(self, input):
-        new_list = []
-        for i in input:
-            for j in i:
-                new_list.append(j)
-        return new_list
-
     def _build_video_kwargs(self):
         """Build video processing kwargs based on model configuration."""
-        video_kwargs = {"min_pixels": self.min_pixels}
+        video_kwargs = {"min_pixels": self.min_pixels, "max_pixels": self.max_pixels}
 
         if self.fps is not None:
             video_kwargs["fps"] = self.fps
@@ -208,8 +200,6 @@ class Qwen3_5(lmms):
 
         if self.total_pixels is not None:
             video_kwargs["total_pixels"] = self.total_pixels
-        else:
-            video_kwargs["max_pixels"] = self.max_pixels
 
         return video_kwargs
 
@@ -406,20 +396,10 @@ class Qwen3_5(lmms):
                 gen_kwargs = all_gen_kwargs[0]
                 next_future = executor.submit(self._preprocess_chunk, chunks[idx + 1]) if idx + 1 < len(chunks) else None
 
+                failure_sentinel = VIDEO_DECODE_ERROR
                 try:
                     inputs, contexts, gen_kwargs, until = future.result()
-                except Exception as e:
-                    eval_logger.exception(f"{VIDEO_DECODE_ERROR}: {e}")
-                    answers = [VIDEO_DECODE_ERROR] * len(contexts)
-                    for ans, context in zip(answers, contexts):
-                        res.append(ans)
-                        self.cache_hook.add_partial("generate_until", (context, gen_kwargs), ans)
-                        pbar.update(1)
-                    future = next_future
-                    continue
-
-                future = next_future
-                try:
+                    failure_sentinel = GENERATION_ERROR
                     if self.device_map == "auto":
                         inputs = inputs.to("cuda")
                     else:
@@ -438,21 +418,16 @@ class Qwen3_5(lmms):
                         for term in until:
                             if len(term) > 0:
                                 ans = ans.split(term)[0]
-                        answers[i] = ans
-
-                    for ans, context in zip(answers, contexts):
-                        # ans = self._strip_thinking(ans)
-                        ans = self._strip_answer(ans)
-                        res.append(ans)
-                        self.cache_hook.add_partial("generate_until", (context, gen_kwargs), ans)
-                        pbar.update(1)
+                        answers[i] = self._strip_answer(ans)
                 except Exception as e:
-                    eval_logger.exception(f"{GENERATION_ERROR}: {e}")
-                    answers = [GENERATION_ERROR] * len(contexts)
-                    for ans, context in zip(answers, contexts):
-                        res.append(ans)
-                        self.cache_hook.add_partial("generate_until", (context, gen_kwargs), ans)
-                        pbar.update(1)
+                    eval_logger.exception(f"{failure_sentinel}: {e}")
+                    answers = [failure_sentinel] * len(contexts)
+
+                future = next_future
+                for ans, context in zip(answers, contexts):
+                    res.append(ans)
+                    self.cache_hook.add_partial("generate_until", (context, gen_kwargs), ans)
+                    pbar.update(1)
 
         res = re_ords.get_original(res)
         pbar.close()

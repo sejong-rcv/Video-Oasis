@@ -29,24 +29,10 @@ def add_mllm_arguments(parser: argparse.ArgumentParser) -> None:
     parser.add_argument("--overwrite", action="store_true")
 
 
-def run_center_frame(args: argparse.Namespace) -> None:
+def run_mllm(args: argparse.Namespace) -> None:
     run_mllm_test(
         TemporalMLLMConfig(
-            test="center_frame",
-            model=args.model,
-            anno_path=Path(args.anno),
-            output_dir=Path(args.output_dir),
-            device=args.device,
-            max_new_tokens=args.max_new_tokens,
-            overwrite=args.overwrite,
-        )
-    )
-
-
-def run_frame_shuffle(args: argparse.Namespace) -> None:
-    run_mllm_test(
-        TemporalMLLMConfig(
-            test="frame_shuffle",
+            test=args.test.replace("-", "_"),
             model=args.model,
             anno_path=Path(args.anno),
             output_dir=Path(args.output_dir),
@@ -85,13 +71,13 @@ def build_parser() -> argparse.ArgumentParser:
     center = tests.add_parser("center-frame", help="Run the Center-Frame test.")
     add_mllm_arguments(center)
     center.add_argument("--output-dir", default="output/center_frame")
-    center.set_defaults(handler=run_center_frame)
+    center.set_defaults(handler=run_mllm, num_frames=128)
 
     shuffle = tests.add_parser("frame-shuffle", help="Run the Frame Shuffling test.")
     add_mllm_arguments(shuffle)
     shuffle.add_argument("--num-frames", type=int, default=128)
     shuffle.add_argument("--output-dir", default="output/frame_shuffle")
-    shuffle.set_defaults(handler=run_frame_shuffle)
+    shuffle.set_defaults(handler=run_mllm)
 
     bof = tests.add_parser("bag-of-frames", help="Run the Bag-of-Frames test.")
     add_common_arguments(bof, backend="vlm")

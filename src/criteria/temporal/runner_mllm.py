@@ -55,14 +55,6 @@ class TemporalMLLMConfig:
             raise ValueError("max_new_tokens must be at least 1")
 
 
-@dataclass(frozen=True)
-class TemporalRunSummary:
-    total: int
-    completed: int
-    skipped: int
-    failed: int
-
-
 def sample_center_frame(ann: Annotation) -> SampledFrames:
     reader = open_video(ann)
     start, end = segment_bounds(ann, reader)
@@ -100,7 +92,7 @@ def sample_frames(ann: Annotation, config: TemporalMLLMConfig) -> SampledFrames:
     raise ValueError(f"Unknown temporal MLLM test: {config.test}")
 
 
-def run_mllm_test(config: TemporalMLLMConfig) -> TemporalRunSummary:
+def run_mllm_test(config: TemporalMLLMConfig) -> dict[str, int]:
     annotations = load_annotations(config.anno_path)
     runtime = None
 
@@ -145,14 +137,13 @@ def run_mllm_test(config: TemporalMLLMConfig) -> TemporalRunSummary:
             failed += 1
             tqdm.write(f"{output_path}: {exc}")
 
-    summary = TemporalRunSummary(
-        total=len(annotations),
-        completed=completed,
-        skipped=skipped,
-        failed=failed,
-    )
     print(
-        f"total={summary.total} completed={summary.completed} "
-        f"skipped={summary.skipped} failed={summary.failed}"
+        f"total={len(annotations)} completed={completed} "
+        f"skipped={skipped} failed={failed}"
     )
-    return summary
+    return {
+        "total": len(annotations),
+        "completed": completed,
+        "skipped": skipped,
+        "failed": failed,
+    }

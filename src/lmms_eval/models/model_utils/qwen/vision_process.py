@@ -5,7 +5,6 @@ import math
 import os
 import sys
 import time
-import warnings
 from concurrent.futures import ThreadPoolExecutor
 from functools import lru_cache
 from io import BytesIO
@@ -15,10 +14,8 @@ import numpy as np
 
 import requests
 import torch
-import torchvision
-from packaging import version
 from PIL import Image
-from torchvision import io, transforms
+from torchvision import transforms
 from torchvision.transforms import InterpolationMode
 
 from lmms_eval.models.model_utils.video_input import validate_video_bounds
@@ -219,59 +216,6 @@ def smart_nframes(
     return nframes
 
 
-def _read_video_torchvision(
-    ele: Dict[str, Any],
-) -> Tuple[torch.Tensor, float]:
-    """read video using torchvision.io.read_video
-
-    Args:
-        ele (dict): a dict contains the configuration of video.
-        support keys:
-            - video: the path of video. support "file://", "http://", "https://" and local path.
-            - video_start: the start time of video.
-            - video_end: the end time of video.
-    Returns:
-        torch.Tensor: the video tensor with shape (T, C, H, W).
-    """
-    video_path = ele["video"]
-    if version.parse(torchvision.__version__) < version.parse("0.19.0"):
-        if "http://" in video_path or "https://" in video_path:
-            warnings.warn(
-                "torchvision < 0.19.0 does not support http/https video path, please upgrade to 0.19.0."
-            )
-        if "file://" in video_path:
-            video_path = video_path[7:]
-    st = time.time()
-    video, audio, info = io.read_video(
-        video_path,
-        start_pts=ele.get("video_start", ele.get("start_time", 0.0)),
-        end_pts=ele.get("video_end", ele.get("end_time", None)),
-        pts_unit="sec",
-        output_format="TCHW",
-    )
-    total_frames, video_fps = video.size(0), info["video_fps"]
-    logger.info(
-        f"torchvision:  {video_path=}, {total_frames=}, {video_fps=}, load time={time.time() - st:.3f}s"
-    )
-    if ele['max_frames'] == 1:
-        nframes = 1
-        idx = [int((0 + total_frames)/2)]
-    else:
-        nframes = smart_nframes(ele, total_frames=total_frames, video_fps=video_fps)
-        idx = torch.linspace(0, total_frames - 1, nframes).round().long()
-
-    sample_fps = nframes / max(total_frames, 1e-6) * video_fps
-    video = video[idx]
-
-    video_metadata = dict(
-        fps=video_fps,
-        frames_indices=idx,
-        total_num_frames=total_frames,
-        video_backend="torchvision",
-    )
-    return video, video_metadata, sample_fps
-
-
 def is_decord_available() -> bool:
     import importlib.util
 
@@ -348,7 +292,6 @@ def _read_video_decord(
         torch.Tensor: the video tensor with shape (T, C, H, W).
     """
 
-    import decord
     from decord import VideoReader, cpu
     video_path = ele["video"]
     st = time.time()
@@ -382,61 +325,6 @@ def _read_video_decord(
         frames_indices=[i - start_frame for i in idx],
         total_num_frames=total_frames,
         video_backend="decord",
-    )
-    return video, video_metadata, sample_fps
-
-
-def is_torchcodec_available() -> bool:
-    import importlib.util
-
-    return importlib.util.find_spec("torchcodec") is not None
-
-
-def _read_video_torchcodec(
-    ele: Dict[str, Any],
-) -> Tuple[torch.Tensor, float]:
-    """read video using torchcodec.decoders.VideoDecoder
-
-    Args:
-        ele (dict): a dict contains the configuration of video.
-        support keys:
-            - video: the path of video. support "file://", "http://", "https://" and local path.
-            - video_start: the start time of video.
-            - video_end: the end time of video.
-    Returns:
-        torch.Tensor: the video tensor with shape (T, C, H, W).
-    """
-    from torchcodec.decoders import VideoDecoder
-
-    TORCHCODEC_NUM_THREADS = int(os.environ.get("TORCHCODEC_NUM_THREADS", 8))
-    logger.info(f"set TORCHCODEC_NUM_THREADS: {TORCHCODEC_NUM_THREADS}")
-    video_path = ele["video"]
-    st = time.time()
-    decoder = VideoDecoder(video_path, num_ffmpeg_threads=TORCHCODEC_NUM_THREADS)
-    video_fps = decoder.metadata.average_fps
-    total_frames = decoder.metadata.num_frames
-    start_frame, end_frame, total_frames = calculate_video_frame_range(
-        ele,
-        total_frames,
-        video_fps,
-    )
-    nframes = smart_nframes(ele, total_frames=total_frames, video_fps=video_fps)
-    idx = torch.linspace(start_frame, end_frame, nframes).round().long().tolist()
-    sample_fps = nframes / max(total_frames, 1e-6) * video_fps
-    video = decoder.get_frames_at(indices=idx).data
-    logger.info(
-        f"torchcodec:  {video_path=}, {total_frames=}, {video_fps=}, load time={time.time() - st:.3f}s"
-    )
-    print(
-        f"video duration: {total_frames / video_fps:.2f}s, sampled {nframes} frames",
-        file=sys.stderr,
-    )
-
-    video_metadata = dict(
-        fps=video_fps,
-        frames_indices=idx,
-        total_num_frames=total_frames,
-        video_backend="torchcodec",
     )
     return video, video_metadata, sample_fps
 

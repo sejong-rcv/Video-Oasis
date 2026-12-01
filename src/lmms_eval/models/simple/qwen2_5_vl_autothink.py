@@ -18,16 +18,9 @@ from lmms_eval.models.model_utils.error_sentinels import GENERATION_ERROR, VIDEO
 from lmms_eval.models.model_utils.qwen.vision_process import process_vision_info
 from lmms_eval.models.model_utils.video_input import add_video_bounds, parse_video_input
 from lmms_eval.models.model_utils.qwen.modeling_qwen2_5_vl_patched import Qwen2_5_VLForConditionalGeneration
-from lmms_eval.models.simple.early_exit import compute_first_boxed_answer_probs
-
-
-COT_SYSTEM_PROMPT_ANSWER_TWICE = (
-    "You are a helpful assistant.\n"
-    "FIRST: Output your initial answer inside the first \\boxed{...} without any analysis or explanations. "
-    "If you cannot determine the answer without reasoning, output \\boxed{Let's analyze the problem step by step.} instead.\n"
-    "THEN: Think through the reasoning as an internal monologue enclosed within <think>...</think>.\n"
-    "AT LAST: Output the final answer again inside \\boxed{...}. If you believe the previous answer was correct, repeat it; otherwise, correct it.\n"
-    "Output format: \\boxed{...}<think>...</think>\\boxed{...}\n"
+from lmms_eval.models.model_utils.early_exit import (
+    COT_SYSTEM_PROMPT_ANSWER_TWICE,
+    select_autothink_answer,
 )
 
 
@@ -127,8 +120,8 @@ class Qwen2_5_VL_AutoThink(lmms):
         assert self.inference_mode in ["first", "second", "auto"], f"Invalid inference_mode: {self.inference_mode}"
         eval_logger.info(f"inference_mode: {self.inference_mode}")
 
+        self.early_exit_thresh = early_exit_thresh
         if self.inference_mode == "auto":
-            self.early_exit_thresh = early_exit_thresh
             eval_logger.info(f"early_exit_thresh: {self.early_exit_thresh}")
 
         self.processor = AutoProcessor.from_pretrained(pretrained)
@@ -201,13 +194,6 @@ class Qwen2_5_VL_AutoThink(lmms):
 
     def loglikelihood(self, requests: List[Instance]) -> List[Tuple[float, bool]]:
         raise NotImplementedError("Loglikelihood is not implemented for Qwen2.5_VL")
-
-    def flatten(self, input):
-        new_list = []
-        for i in input:
-            for j in i:
-                new_list.append(j)
-        return new_list
 
     def generate_until(self, requests: List[Instance]) -> List[str]:
         res = []
@@ -421,47 +407,21 @@ class Qwen2_5_VL_AutoThink(lmms):
                     answers[i] = ans
 
                 for b, (ans, context, gen_ids) in enumerate(zip(answers, contexts, generated_ids_trimmed)):
-
-                    if self.inference_mode == "first":
-                        # always use the first boxed content as the answer
-                        ans  = ans.split("<think>")[0]
-                    
-                    elif self.inference_mode == "second":
-                        # always use the second boxed content as the answer
-                        ans = ans.split("</think>")[-1]
-                    
-                    else:  # auto
-                        # adaptive inference based on the confidence of the first boxed answer
-                        first_box_probs = compute_first_boxed_answer_probs(
-                            b=b,
-                            gen_ids=gen_ids,
-                            gen_out=gen_out,
-                            ans=ans,
-                            task=task,
-                            tokenizer=self.tokenizer,
-                        )
-                        if self.early_exit_thresh > 0:
-                            if first_box_probs >= self.early_exit_thresh:
-                                ans = ans.split("<think>")[0]
-                            else:
-                                ans = ans.split("</think>")[-1]
-                        else:
-                            # if negative threshold, always use the second boxed content and record the confidence
-                            # which we will return for analysis
-                            ans = ans + rf"\n\n\nprobs:{first_box_probs}"
-                        # ans = ans + rf"\n\n\nprobs:{first_box_probs}"
-                    res.append(ans)
-
-                    self.cache_hook.add_partial("generate_until", (context, gen_kwargs), ans)
-                    pbar.update(1)
+                    answers[b] = select_autothink_answer(
+                        ans=ans, b=b, gen_ids=gen_ids, gen_out=gen_out,
+                        task=task, tokenizer=self.tokenizer,
+                        inference_mode=self.inference_mode,
+                        early_exit_thresh=self.early_exit_thresh,
+                    )
 
             except Exception as e:
                 eval_logger.exception(f"{failure_sentinel}: {e}")
                 answers = [failure_sentinel] * len(contexts)
-                for ans, context in zip(answers, contexts):
-                    res.append(ans)
-                    self.cache_hook.add_partial("generate_until", (context, gen_kwargs), ans)
-                    pbar.update(1)
+
+            for ans, context in zip(answers, contexts):
+                res.append(ans)
+                self.cache_hook.add_partial("generate_until", (context, gen_kwargs), ans)
+                pbar.update(1)
 
             # reorder this group of results back to original unsorted form
         res = re_ords.get_original(res)

@@ -22,7 +22,7 @@ try:
 except ImportError:
     eval_logger.warning("Failed to import Qwen3OmniMoe classes; Please install transformers from source: pip install git+https://github.com/huggingface/transformers")
 
-from lmms_eval.models.model_utils.qwen.vision_process import (extract_vision_info, fetch_image, fetch_video, process_vision_info, smart_resize,)
+from lmms_eval.models.model_utils.qwen.vision_process import process_vision_info
 from lmms_eval.models.model_utils.qwen.audio_process import process_audio_info
 
 def process_mm_info(conversations, use_audio_in_video, return_video_kwargs=False, return_video_metadata: bool = False, image_patch_size: int = 14,):
@@ -417,7 +417,9 @@ class Qwen3_Omni(lmms):
                         message.append({"role": "user", "content": [{"type": "text", "text": context}]})
 
                 text = self.processor.apply_chat_template(message, add_generation_prompt=True, tokenize=False)
-                audios, images, videos = process_mm_info(message, use_audio_in_video=current_use_audio) # 여기 수정이 좀 필요할 듯
+                audios, images, videos, video_kwargs = process_mm_info(
+                    message, use_audio_in_video=current_use_audio, return_video_kwargs=True
+                )
                 expects_video = any(
                     item.get("type") == "video"
                     for chat_message in message
@@ -427,6 +429,10 @@ class Qwen3_Omni(lmms):
                 if expects_video and not videos:
                     raise ValueError("Video decoding returned no frames")
 
+                sample_fps = video_kwargs.pop("fps")
+                if videos:
+                    video_kwargs["fps"] = sample_fps[0]
+
                 inputs = self.processor(
                     text=text,
                     audio=audios,
@@ -435,6 +441,7 @@ class Qwen3_Omni(lmms):
                     return_tensors="pt",
                     padding=True,
                     use_audio_in_video=current_use_audio,
+                    **video_kwargs,
                 )
 
                 if self.device_map == "auto":
@@ -454,31 +461,22 @@ class Qwen3_Omni(lmms):
                 pad_token_id = self.tokenizer.pad_token_id
                 failure_sentinel = GENERATION_ERROR
 
-                try:
-                    cont = self.model.generate(
-                        **inputs,
-                        return_audio=False,
-                        eos_token_id=self.tokenizer.eos_token_id,
-                        pad_token_id=pad_token_id,
-                        do_sample=True if gen_kwargs["temperature"] > 0 else False,
-                        temperature=gen_kwargs["temperature"] if gen_kwargs["temperature"] > 0 else None,
-                        top_p=gen_kwargs["top_p"],
-                        num_beams=gen_kwargs["num_beams"],
-                        max_new_tokens=gen_kwargs["max_new_tokens"],
-                        use_cache=self.use_cache,
-                        use_audio_in_video=current_use_audio,
-                        thinker_do_sample=False,
-                    )
-                    if isinstance(cont, tuple):
-                        cont = cont[0]
-                except Exception as e:
-                    eval_logger.exception(f"{GENERATION_ERROR}: {e}")
-                    answers = [GENERATION_ERROR] * len(contexts)
-                    for answer, context in zip(answers, contexts):
-                        res.append(answer)
-                        pbar.update(1)
-                        self.cache_hook.add_partial("generate_until", (context, gen_kwargs), answer)
-                    continue
+                cont = self.model.generate(
+                    **inputs,
+                    return_audio=False,
+                    eos_token_id=self.tokenizer.eos_token_id,
+                    pad_token_id=pad_token_id,
+                    do_sample=True if gen_kwargs["temperature"] > 0 else False,
+                    temperature=gen_kwargs["temperature"] if gen_kwargs["temperature"] > 0 else None,
+                    top_p=gen_kwargs["top_p"],
+                    num_beams=gen_kwargs["num_beams"],
+                    max_new_tokens=gen_kwargs["max_new_tokens"],
+                    use_cache=self.use_cache,
+                    use_audio_in_video=current_use_audio,
+                    thinker_do_sample=False,
+                )
+                if isinstance(cont, tuple):
+                    cont = cont[0]
 
                 generated_ids_trimmed = [out_ids[len(in_ids) :] for in_ids, out_ids in zip(inputs.input_ids, cont)]
                 answers = self.processor.batch_decode(
@@ -486,20 +484,14 @@ class Qwen3_Omni(lmms):
                     skip_special_tokens=True,
                     clean_up_tokenization_spaces=False,
                 )
-                for ans, context in zip(answers, contexts):
-                    res.append(ans)
-                    self.cache_hook.add_partial("generate_until", (context, gen_kwargs), ans)
-                    pbar.update(1)
-
             except Exception as e:
                 eval_logger.exception(f"{failure_sentinel}: {e}")
                 answers = [failure_sentinel] * len(contexts)
-                for answer, context in zip(answers, contexts):
-                    res.append(answer)
-                    pbar.update(1)
-                    self.cache_hook.add_partial("generate_until", (context, gen_kwargs), answer)
-                continue
 
+            for ans, context in zip(answers, contexts):
+                res.append(ans)
+                self.cache_hook.add_partial("generate_until", (context, gen_kwargs), ans)
+                pbar.update(1)
 
         res = re_ords.get_original(res)
         pbar.close()

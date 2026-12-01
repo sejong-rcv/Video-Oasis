@@ -1,7 +1,6 @@
 import base64
 import math
 import os
-import re
 import warnings
 from io import BytesIO
 from typing import List, Optional, Tuple, Union
@@ -31,26 +30,6 @@ ALLOWED_MAX_SOFT_TOKENS = frozenset({70, 140, 280, 560, 1120})
 DEFAULT_MAX_SOFT_TOKENS = 280
 DEFAULT_VIDEO_MAX_SOFT_TOKENS = 70
 DEFAULT_MAX_FRAMES = 128
-
-def _extract_allowed_answers(context: str) -> set[str]:
-    match = re.search(
-        r"Respond with only the letter\s*\(([^)]*)\)\s*of the correct option",
-        context,
-        re.IGNORECASE,
-    )
-    if not match:
-        return set()
-    return {letter.upper() for letter in re.findall(r"\b([A-N])\b", match.group(1), re.IGNORECASE)}
-
-
-def _extract_unambiguous_answer(text: str, context: str) -> Optional[str]:
-    allowed_answers = _extract_allowed_answers(context)
-    if not allowed_answers:
-        return None
-
-    answer = extract_answer_letter(text)
-    return answer if answer in allowed_answers else None
-
 
 @register_model("gemma4")
 class Gemma4(lmms):
@@ -190,13 +169,6 @@ class Gemma4(lmms):
     def loglikelihood(self, requests: List[Instance]) -> List[Tuple[float, bool]]:
         raise NotImplementedError("Not implemented for Gemma4.")
 
-    def flatten(self, input: List[List]) -> List:
-        new_list = []
-        for i in input:
-            for j in i:
-                new_list.append(j)
-        return new_list
-
     def _encode_image_data_url(self, image: Image.Image) -> str:
         buffer = BytesIO()
         image.convert("RGB").save(buffer, format="JPEG", quality=85)
@@ -256,7 +228,8 @@ class Gemma4(lmms):
             split = split[0]
             gen_kwargs = all_gen_kwargs[0]
 
-            visual_list = [doc_to_visual[0](self.task_dict[task][split][ids]) for ids in doc_id]
+            docs = [self.task_dict[task][split][ids] for ids in doc_id]
+            visual_list = [doc_to_visual[0](doc) for doc in docs]
 
             until = gen_kwargs.get("until", [self.tokenizer.decode(self.eot_token_id)])
 
@@ -380,11 +353,11 @@ class Gemma4(lmms):
                     clean_up_tokenization_spaces=False,
                 )
                 answers = []
-                for raw_answer, input_ids, context in zip(raw_answers, inputs.input_ids, contexts):
+                for raw_answer, input_ids, doc in zip(raw_answers, inputs.input_ids, docs):
                     parsed = self.processor.parse_response(raw_answer, prefix=input_ids)
                     content = (parsed.get("content") or "").strip()
-                    final_answer = _extract_unambiguous_answer(content, context)
-                    answers.append(final_answer or content)
+                    final_answer = extract_answer_letter(content, len(doc.get("options") or []))
+                    answers.append(final_answer if len(final_answer) == 1 else content)
                 for i, ans in enumerate(answers):
                     for term in until:
                         if len(term) > 0:

@@ -182,13 +182,6 @@ class Qwen2_5_VL(lmms):
     def loglikelihood(self, requests: List[Instance]) -> List[Tuple[float, bool]]:
         raise NotImplementedError("Loglikelihood is not implemented for Qwen2.5_VL")
 
-    def flatten(self, input):
-        new_list = []
-        for i in input:
-            for j in i:
-                new_list.append(j)
-        return new_list
-
     def generate_until(self, requests: List[Instance]) -> List[str]:
         res = []
 
@@ -325,13 +318,7 @@ class Qwen2_5_VL(lmms):
                     if isinstance(item, dict)
                 )
                 if expects_video and not video_inputs:
-                    eval_logger.error(f"{VIDEO_DECODE_ERROR}: video decoding returned no frames")
-                    answers = [VIDEO_DECODE_ERROR] * len(contexts)
-                    for ans, context in zip(answers, contexts):
-                        res.append(ans)
-                        self.cache_hook.add_partial("generate_until", (context, gen_kwargs), ans)
-                        pbar.update(1)
-                    continue
+                    raise ValueError("Video decoding returned no frames")
 
                 failure_sentinel = GENERATION_ERROR
                 padding_side = "left" if self.batch_size > 1 else "right"
@@ -390,17 +377,14 @@ class Qwen2_5_VL(lmms):
                             ans = ans.split(term)[0]
                     answers[i] = ans
 
-                for ans, context in zip(answers, contexts):
-                    res.append(ans)
-                    self.cache_hook.add_partial("generate_until", (context, gen_kwargs), ans)
-                    pbar.update(1)
             except Exception as e:
                 eval_logger.exception(f"{failure_sentinel}: {e}")
                 answers = [failure_sentinel] * len(contexts)
-                for ans, context in zip(answers, contexts):
-                    res.append(ans)
-                    self.cache_hook.add_partial("generate_until", (context, gen_kwargs), ans)
-                    pbar.update(1)
+
+            for ans, context in zip(answers, contexts):
+                res.append(ans)
+                self.cache_hook.add_partial("generate_until", (context, gen_kwargs), ans)
+                pbar.update(1)
             # reorder this group of results back to original unsorted form
         res = re_ords.get_original(res)
 

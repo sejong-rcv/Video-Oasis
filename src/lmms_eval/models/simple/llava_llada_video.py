@@ -1,24 +1,18 @@
 import copy
 import json
-import logging
 import math
-import re
 import warnings
 from datetime import timedelta
 from typing import List, Optional, Tuple, Union
 import torch
-import torch.nn.functional as F
 import time
 import numpy as np
 import PIL
-import torch
-import transformers
 from accelerate import Accelerator, DistributedType, InitProcessGroupKwargs
 from accelerate.state import AcceleratorState
 from decord import VideoReader, cpu
 from packaging import version
 from tqdm import tqdm
-from transformers import AutoConfig
 import os
 import glob
 from PIL import Image
@@ -28,14 +22,11 @@ from lmms_eval.api.instance import Instance
 from lmms_eval.api.model import lmms
 from lmms_eval.api.registry import register_model
 from lmms_eval.models.model_utils.error_sentinels import GENERATION_ERROR, VIDEO_DECODE_ERROR
-from lmms_eval.models.model_utils.load_video import read_video_pyav
 from lmms_eval.models.model_utils.video_input import parse_video_input, validate_video_bounds
 
 # Suppress warnings
 warnings.filterwarnings("ignore")
 
-# Configure logging
-# eval_logger = logging.getLogger("lmms-eval")
 from loguru import logger as eval_logger
 
 # Enable TF32 for CUDA
@@ -44,15 +35,11 @@ torch.backends.cuda.matmul.allow_tf32 = True
 # Import LLaVA modules
 try:
     from llava.constants import (
-        DEFAULT_IM_END_TOKEN,
-        DEFAULT_IM_START_TOKEN,
         DEFAULT_IMAGE_TOKEN,
-        IGNORE_INDEX,
         IMAGE_TOKEN_INDEX,
     )
     from llava.conversation import SeparatorStyle, conv_templates
     from llava.mm_utils import (
-        KeywordsStoppingCriteria,
         get_model_name_from_path,
         process_images,
         tokenizer_image_token,
@@ -124,13 +111,10 @@ class LlavaLLaDAVideo(lmms):
         self.batch_size_ppl = batch_size_ppl
         self.is_check_greedy = is_check_greedy
         assert mc_num % self.batch_size_ppl == 0
-        print(f'model: {pretrained}')
-        print(f'Is check greedy: {is_check_greedy}')
         
         self.video_fps = video_fps
         self.force_sample = force_sample
         self.add_time_instruction = add_time_instruction
-        print("force sample:", self.force_sample)
         
         self.torch_dtype = torch_dtype
         if isinstance(self.torch_dtype, str):
@@ -221,9 +205,6 @@ class LlavaLLaDAVideo(lmms):
             self._rank = 0
             self._world_size = 1
             
-        if self._rank == 0:
-            print(self._model)
-
     @property
     def config(self):
         # return the associated transformers.AutoConfig for the given pretrained model.
@@ -289,30 +270,8 @@ class LlavaLLaDAVideo(lmms):
         except:
             return self.tokenizer.decode([tokens])
     
-    @torch.no_grad()
-    def suffix_greedy_prediction(self, input_ids, prompt_input_ids, images, **kwargs):
-        if not self.is_check_greedy:
-            return False
-        # **kwargs: contains image_sizes
-        generated_length = input_ids.shape[1] - prompt_input_ids.shape[1]
-        cont = self.model.generate(prompt_input_ids, images=images, 
-            steps=generated_length, gen_length=generated_length, block_length=generated_length, 
-            **kwargs)
-        
-        cont_toks = input_ids[:, prompt_input_ids.shape[1] :] 
-        correct = (cont == cont_toks).all()
-
-        return correct
-
     def loglikelihood(self, requests: List[Instance]) -> List[Tuple[float, bool]]:
         raise NotImplementedError()
-
-    def flatten(self, input):
-        new_list = []
-        for i in input:
-            for j in i:
-                new_list.append(j)
-        return new_list
 
     def load_video(self, video_path, max_frames_num, fps, force_sample=False, bound=None):
         if max_frames_num == 0:
@@ -386,11 +345,11 @@ class LlavaLLaDAVideo(lmms):
             if "remasking" not in gen_kwargs:
                 gen_kwargs["remasking"] = "low_confidence"
             if "gen_length" not in gen_kwargs:
-                gen_kwargs["gen_length"] = 2
+                gen_kwargs["gen_length"] = 8
             if "block_length" not in gen_kwargs:
                 gen_kwargs["block_length"] = 2
             if "gen_steps" not in gen_kwargs and "steps" not in gen_kwargs:
-                gen_kwargs["steps"] = 2
+                gen_kwargs["steps"] = 8
             elif "gen_steps" in gen_kwargs and "steps" not in gen_kwargs:
                 gen_kwargs["steps"] = gen_kwargs["gen_steps"]
 

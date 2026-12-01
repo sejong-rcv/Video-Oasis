@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import asdict, dataclass
 from pathlib import Path
 
 from tqdm import tqdm
@@ -16,7 +16,6 @@ from criteria.common.outputs import (
 from criteria.common.vlm import encode_texts, load_vlm
 
 from .bag_of_frames.features import (
-    FeatureExtractionSummary,
     extract_features,
     load_feature_tensor,
     resolve_feature_path,
@@ -64,12 +63,6 @@ class BagOfFramesEvaluationSummary:
     @property
     def accuracy(self) -> float:
         return self.correct / self.evaluated if self.evaluated else 0.0
-
-
-@dataclass(frozen=True)
-class BagOfFramesRunSummary:
-    extraction: FeatureExtractionSummary
-    evaluation: BagOfFramesEvaluationSummary
 
 
 def answer_letter(index: int) -> str:
@@ -168,7 +161,7 @@ def evaluate_bag_of_frames(
     return summary
 
 
-def run_bag_of_frames(config: BagOfFramesConfig) -> BagOfFramesRunSummary:
+def run_bag_of_frames(config: BagOfFramesConfig) -> dict[str, dict[str, int]]:
     annotations = load_annotations(config.anno_path)
     runtime = load_vlm(config.model, config.device)
     extraction = extract_features(
@@ -180,7 +173,7 @@ def run_bag_of_frames(config: BagOfFramesConfig) -> BagOfFramesRunSummary:
         overwrite=config.overwrite,
     )
     evaluation = evaluate_bag_of_frames(config, annotations, runtime)
-    return BagOfFramesRunSummary(
-        extraction=extraction,
-        evaluation=evaluation,
-    )
+    return {
+        "extraction": asdict(extraction),
+        "evaluation": asdict(evaluation),
+    }

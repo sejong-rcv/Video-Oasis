@@ -109,7 +109,7 @@ def generate_mllm(
     ]
     is_videoauto = runtime.name == "videoauto_r1_qwen3"
     if is_videoauto:
-        from lmms_eval.models.simple.qwen3_vl_autothink import COT_SYSTEM_PROMPT_ANSWER_TWICE
+        from lmms_eval.models.model_utils.early_exit import COT_SYSTEM_PROMPT_ANSWER_TWICE, select_autothink_answer
 
         messages.insert(0, {"role": "system", "content": COT_SYSTEM_PROMPT_ANSWER_TWICE})
     chat_text = runtime.processor.apply_chat_template(
@@ -158,14 +158,12 @@ def generate_mllm(
         clean_up_tokenization_spaces=False,
     )[0]
     if is_videoauto:
-        from lmms_eval.models.simple.early_exit import compute_first_boxed_answer_probs
         from .parsing import extract_answer_letter
 
-        confidence = compute_first_boxed_answer_probs(
-            b=0, gen_ids=generated_ids[0], gen_out=generated, ans=response,
-            task="v_oasis", tokenizer=runtime.processor.tokenizer,
+        response = select_autothink_answer(
+            ans=response, b=0, gen_ids=generated_ids[0], gen_out=generated,
+            task="v_oasis", tokenizer=runtime.processor.tokenizer, early_exit_thresh=0.98,
         )
-        response = response.split("<think>")[0] if confidence >= 0.98 else response.split("</think>")[-1]
         if not extract_answer_letter(response):
             raise ValueError("VideoAuto-R1 did not produce a valid selected answer.")
     return response

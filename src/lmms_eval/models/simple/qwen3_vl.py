@@ -1,12 +1,9 @@
-import base64
 import re
-from io import BytesIO
 from typing import List, Optional, Tuple, Union
 
 import torch
 from accelerate import Accelerator, DistributedType
 from loguru import logger as eval_logger
-from PIL import Image
 from tqdm import tqdm
 from transformers import AutoProcessor, AutoTokenizer, Qwen3VLMoeForConditionalGeneration
 
@@ -187,13 +184,6 @@ class Qwen3_VL(lmms):
 
     def loglikelihood(self, requests: List[Instance]) -> List[Tuple[float, bool]]:
         raise NotImplementedError("Loglikelihood is not implemented for Qwen3_VL")
-
-    def flatten(self, input):
-        new_list = []
-        for i in input:
-            for j in i:
-                new_list.append(j)
-        return new_list
 
     def generate_until(self, requests: List[Instance]) -> List[str]:
 
@@ -397,18 +387,14 @@ class Qwen3_VL(lmms):
                             ans = ans.split(term)[0]
                     answers[i] = _preserve_thinking_response(texts[i], ans)
 
-                for ans, context in zip(answers, contexts):
-                    res.append(ans)
-                    self.cache_hook.add_partial("generate_until", (context, gen_kwargs), ans)
-                    pbar.update(1)
-
             except Exception as e:
                 eval_logger.exception(f"{failure_sentinel}: {e}")
                 answers = [failure_sentinel] * len(contexts)
-                for ans, context in zip(answers, contexts):
-                    res.append(ans)
-                    self.cache_hook.add_partial("generate_until", (context, gen_kwargs), ans)
-                    pbar.update(1)
+
+            for ans, context in zip(answers, contexts):
+                res.append(ans)
+                self.cache_hook.add_partial("generate_until", (context, gen_kwargs), ans)
+                pbar.update(1)
 
             # reorder this group of results back to original unsorted form
         res = re_ords.get_original(res)
